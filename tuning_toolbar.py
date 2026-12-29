@@ -16,6 +16,7 @@ from gi.repository import GLib
 from gi.repository import Gtk
 
 import os
+import shutil
 from gettext import gettext as _
 
 from config import XO4, XO175, INSTRUMENT_DICT
@@ -120,7 +121,11 @@ class TuningToolbar(Gtk.Toolbar):
         self._play_tone = ToolButton('media-playback-start')
         self._play_tone.show()
         self.insert(self._play_tone, -1)
-        self._play_tone.set_tooltip(_('Play a note.'))
+        if shutil.which('csound') is None:
+            self._play_tone.set_sensitive(False)
+            self._play_tone.set_tooltip(_('csound not installed'))
+        else:
+            self._play_tone.set_tooltip(_('Play a note.'))
         self._play_tone.connect('clicked', self.play_cb)
 
         separator = Gtk.SeparatorToolItem()
@@ -360,16 +365,17 @@ class TuningToolbar(Gtk.Toolbar):
 
     def play_sound(self, freq, channels, wave_status):
         ''' Play the sound and then restore wave settings '''
-        self._play_sinewave(freq, 5000, 1)
-
-        if self.activity.hw in [XO4, XO175]:
-            self.activity.sensor_toolbar.set_mode('sound')
-            self.activity.sensor_toolbar.set_sound_context()
-            self.activity.audiograb.start_grabbing()
-        for c in range(self.activity.audiograb.channels):
-            self.activity.wave.set_visibility(channels[c], channel=c)
-        self.activity.wave.set_context_on()
-        self.activity.wave.set_active(wave_status)
+        try:
+            self._play_sinewave(freq, 5000, 1)
+        finally:
+            if self.activity.hw in [XO4, XO175]:
+                self.activity.sensor_toolbar.set_mode('sound')
+                self.activity.sensor_toolbar.set_sound_context()
+                self.activity.audiograb.start_grabbing()
+            for c in range(self.activity.audiograb.channels):
+                self.activity.wave.set_visibility(channels[c], channel=c)
+            self.activity.wave.set_context_on()
+            self.activity.wave.set_active(wave_status)
 
     def _play_sinewave(self, pitch, amplitude=5000, duration=1):
         """ Create a Csound score to play a sine wave. """
