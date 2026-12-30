@@ -351,6 +351,13 @@ class TuningToolbar(Gtk.Toolbar):
     def play_cb(self, *args):
         ''' Save settings, turn off display, and then play a tone at
         the current frequency '''
+        try:
+            freq = float(self._freq_entry.get_text())
+        except ValueError:
+            return
+
+        self._play_tone.set_sensitive(False)
+
         channels = []
         for c in range(self.activity.audiograb.channels):
             channels.append(self.activity.wave.get_visibility(channel=c))
@@ -361,7 +368,6 @@ class TuningToolbar(Gtk.Toolbar):
         if self.activity.hw in [XO4, XO175]:
             self.activity.audiograb.stop_grabbing()
 
-        freq = float(self._freq_entry.get_text())
         GLib.timeout_add(200, self.play_sound, freq, channels, wave_status)
 
     def play_sound(self, freq, channels, wave_status):
@@ -375,6 +381,8 @@ class TuningToolbar(Gtk.Toolbar):
                 self.activity.wave.set_visibility(channels[c], channel=c)
             self.activity.wave.set_context_on()
             self.activity.wave.set_active(wave_status)
+            if shutil.which('csound') is not None or ToneGenerator.is_available():
+                self._play_tone.set_sensitive(True)
 
         if shutil.which('csound') is not None:
             try:
