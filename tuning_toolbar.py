@@ -21,6 +21,7 @@ from gettext import gettext as _
 
 from config import XO4, XO175, INSTRUMENT_DICT
 from audiograb import check_output
+from tonegenerator import ToneGenerator
 
 from sugar3.graphics.toolbutton import ToolButton
 from sugar3.graphics.menuitem import MenuItem
@@ -121,9 +122,9 @@ class TuningToolbar(Gtk.Toolbar):
         self._play_tone = ToolButton('media-playback-start')
         self._play_tone.show()
         self.insert(self._play_tone, -1)
-        if shutil.which('csound') is None:
+        if shutil.which('csound') is None and not ToneGenerator.is_available():
             self._play_tone.set_sensitive(False)
-            self._play_tone.set_tooltip(_('csound not installed'))
+            self._play_tone.set_tooltip(_('csound or GStreamer not installed'))
         else:
             self._play_tone.set_tooltip(_('Play a note.'))
         self._play_tone.connect('clicked', self.play_cb)
@@ -365,9 +366,7 @@ class TuningToolbar(Gtk.Toolbar):
 
     def play_sound(self, freq, channels, wave_status):
         ''' Play the sound and then restore wave settings '''
-        try:
-            self._play_sinewave(freq, 5000, 1)
-        finally:
+        def _restore():
             if self.activity.hw in [XO4, XO175]:
                 self.activity.sensor_toolbar.set_mode('sound')
                 self.activity.sensor_toolbar.set_sound_context()
@@ -376,6 +375,20 @@ class TuningToolbar(Gtk.Toolbar):
                 self.activity.wave.set_visibility(channels[c], channel=c)
             self.activity.wave.set_context_on()
             self.activity.wave.set_active(wave_status)
+
+        if shutil.which('csound') is not None:
+            try:
+                self._play_sinewave(freq, 5000, 1)
+            finally:
+                _restore()
+        else:
+            if not hasattr(self, '_tone_generator'):
+                self._tone_generator = ToneGenerator()
+            self._tone_generator.play(freq, 1, _restore)
+
+    def stop_tone(self):
+        if hasattr(self, '_tone_generator'):
+            self._tone_generator.cancel()
 
     def _play_sinewave(self, pitch, amplitude=5000, duration=1):
         """ Create a Csound score to play a sine wave. """
