@@ -1,7 +1,17 @@
 # Copyright (C) 2026 Sugar Labs
-# Licensed under the MIT License
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# You should have received a copy of the GNU General Public License
+# along with this library; if not, write to the Free Software
+# Foundation, 51 Franklin Street, Suite 500 Boston, MA 02110-1335 USA
 
 import logging
+import gi
+gi.require_version('Gst', '1.0')
 from gi.repository import Gst, GLib
 
 logger = logging.getLogger('Measure')
@@ -49,44 +59,46 @@ class ToneGenerator(object):
 
         try:
             self._pipeline = Gst.parse_launch(pipeline_str)
+
+            src = self._pipeline.get_by_name('src')
+            if src:
+                src.set_property('freq', float(freq))
+
+            envelope = self._pipeline.get_by_name('envelope')
+            if envelope:
+                try:
+                    from gi.repository import GstController
+                    control_source = GstController.InterpolationControlSource()
+                    control_source.set_property('mode', GstController.InterpolationMode.LINEAR)
+                    
+                    control_binding = GstController.DirectControlBinding.new(
+                        envelope, 'volume', control_source
+                    )
+                    envelope.add_control_binding(control_binding)
+
+                    control_source.set(0, 0.0)
+                    control_source.set(int(ATTACK * Gst.SECOND), VOLUME)
+                    control_source.set(int((duration - RELEASE) * Gst.SECOND), VOLUME)
+                    control_source.set(int(duration * Gst.SECOND), 0.0)
+                except Exception as e:
+                    logger.warning(f'ToneGenerator: could not set volume envelope: {e}')
+                    envelope.set_property('volume', VOLUME)
+
+            bus = self._pipeline.get_bus()
+            bus.add_signal_watch()
+            self._bus_watch_id = bus.connect('message', self._on_bus_message)
+
+            self._watchdog_id = GLib.timeout_add(
+                int((duration + WATCHDOG) * 1000), self._on_watchdog
+            )
+
+            res = self._pipeline.set_state(Gst.State.PLAYING)
+            if res == Gst.StateChangeReturn.FAILURE:
+                raise RuntimeError('Failed to set GStreamer pipeline state to PLAYING')
         except Exception as e:
-            logger.error(f'ToneGenerator: failed to create pipeline: {e}')
+            logger.error(f'ToneGenerator: failed to start playback: {e}')
             self._finish()
             return
-
-        src = self._pipeline.get_by_name('src')
-        if src:
-            src.set_property('freq', float(freq))
-
-        envelope = self._pipeline.get_by_name('envelope')
-        if envelope:
-            try:
-                from gi.repository import GstController
-                control_source = GstController.InterpolationControlSource()
-                control_source.set_property('mode', GstController.InterpolationMode.LINEAR)
-                
-                control_binding = GstController.DirectControlBinding.new(
-                    envelope, 'volume', control_source
-                )
-                envelope.add_control_binding(control_binding)
-
-                control_source.set(0, 0.0)
-                control_source.set(int(ATTACK * Gst.SECOND), VOLUME)
-                control_source.set(int((duration - RELEASE) * Gst.SECOND), VOLUME)
-                control_source.set(int(duration * Gst.SECOND), 0.0)
-            except Exception as e:
-                logger.warning(f'ToneGenerator: could not set volume envelope: {e}')
-                envelope.set_property('volume', VOLUME)
-
-        bus = self._pipeline.get_bus()
-        bus.add_signal_watch()
-        self._bus_watch_id = bus.connect('message', self._on_bus_message)
-
-        self._watchdog_id = GLib.timeout_add(
-            int((duration + WATCHDOG) * 1000), self._on_watchdog
-        )
-
-        self._pipeline.set_state(Gst.State.PLAYING)
 
     def _on_bus_message(self, bus, message):
         t = message.type
@@ -119,11 +131,17 @@ class ToneGenerator(object):
                 bus = self._pipeline.get_bus()
                 bus.remove_signal_watch()
                 self._bus_watch_id = None
-            self._pipeline.set_state(Gst.State.NULL)
+            try:
+                self._pipeline.set_state(Gst.State.NULL)
+            except Exception:
+                pass
             self._pipeline = None
 
         self._done_cb = None
 
     def cancel(self):
+        cb = self._done_cb
         self._done_cb = None
         self.stop()
+        if cb:
+            cb()

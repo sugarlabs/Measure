@@ -12,6 +12,7 @@
 # along with this library; if not, write to the Free Software
 # Foundation, 51 Franklin Street, Suite 500 Boston, MA 02110-1335 USA
 
+import math
 from gi.repository import GLib
 from gi.repository import Gtk
 
@@ -353,6 +354,8 @@ class TuningToolbar(Gtk.Toolbar):
         the current frequency '''
         try:
             freq = float(self._freq_entry.get_text())
+            if not math.isfinite(freq) or freq <= 0:
+                return
         except ValueError:
             return
 
@@ -390,9 +393,13 @@ class TuningToolbar(Gtk.Toolbar):
             finally:
                 _restore()
         else:
-            if not hasattr(self, '_tone_generator'):
-                self._tone_generator = ToneGenerator()
-            self._tone_generator.play(freq, 1, _restore)
+            try:
+                if not hasattr(self, '_tone_generator'):
+                    self._tone_generator = ToneGenerator()
+                self._tone_generator.play(freq, 1, _restore)
+            except Exception as e:
+                log.error(f'Failed to play tone via GStreamer: {e}')
+                _restore()
 
     def stop_tone(self):
         if hasattr(self, '_tone_generator'):
