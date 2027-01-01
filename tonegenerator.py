@@ -71,7 +71,7 @@ class ToneGenerator(object):
                     control_source = GstController.InterpolationControlSource()
                     control_source.set_property('mode', GstController.InterpolationMode.LINEAR)
                     
-                    control_binding = GstController.DirectControlBinding.new(
+                    control_binding = GstController.DirectControlBinding.new_absolute(
                         envelope, 'volume', control_source
                     )
                     envelope.add_control_binding(control_binding)
