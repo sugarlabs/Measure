@@ -759,7 +759,7 @@ def check_output(command, warning):
     if hasattr(subprocess, 'check_output'):
         try:
             output = subprocess.check_output(command)
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, OSError):
             log.warning(warning)
             return None
     else:
